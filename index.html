@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GlouFrutas — Pedidos en vivo</title>
+  <style>
+    :root { --bg:#0f172a; --card:#1e293b; --txt:#f8fafc; --mut:#94a3b8; --acc:#22c55e; --warn:#f59e0b; --bd:#334155; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--txt); padding: 14px; }
+    .wrap { max-width: 680px; margin: 0 auto; display: grid; gap: 14px; }
+    .tabs { display: flex; gap: 8px; }
+    button { cursor: pointer; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 600; }
+    .tab { background: var(--card); color: var(--mut); flex: 1; }
+    .tab.active { background: var(--acc); color: #052e16; }
+    .card { background: var(--card); border: 1px solid var(--bd); border-radius: 14px; padding: 14px; display: grid; gap: 10px; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    input, select { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--bd); background: var(--bg); color: var(--txt); }
+    .btn-acc { background: var(--acc); color: #052e16; }
+    .btn-warn { background: var(--warn); color: #1c1917; }
+    .btn-sec { background: #334155; color: var(--txt); }
+    .mut { color: var(--mut); font-size: 13px; }
+    .badge { padding: 4px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #0f172a; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="row">
+      <div>
+        <h2 style="margin:0;">GlouFrutas Piloto</h2>
+        <div class="mut">Precios en Q · Sin teléfono ni reseñas</div>
+      </div>
+      <span class="badge" id="syncBadge">Listo</span>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" id="tabCliente">Cliente</button>
+      <button class="tab" id="tabDueno">Panel Dueño</button>
+    </div>
+
+    <!-- VISTA CLIENTE -->
+    <section id="vistaCliente" class="card">
+      <h3 style="margin:0;">Menú rápido</h3>
+      <div id="listaMenu" style="display:grid;gap:8px;"></div>
+
+      <hr style="border:0;border-top:1px solid var(--bd);width:100%;" />
+      <div class="row">
+        <strong>Carrito (<span id="cantCart">0</span>)</strong>
+        <strong>Total: Q <span id="totalCart">0.00</span></strong>
+      </div>
+      <div id="itemsCart" class="mut">Aún no agregas productos.</div>
+
+      <input id="nombreCliente" placeholder="Nombre de quien recibe" />
+      <input id="direccionCliente" placeholder="Dirección exacta de entrega" />
+      <input id="referenciaCliente" placeholder="Referencia (color de casa, portón, etc.)" />
+      <select id="metodoPago">
+        <option value="efectivo">Efectivo contra entrega</option>
+        <option value="transferencia">Transferencia</option>
+      </select>
+      <button class="btn-acc" id="btnEnviarPedido">Enviar pedido</button>
+      <div id="msgCliente" class="mut"></div>
+    </section>
+
+    <!-- VISTA DUEÑO -->
+    <section id="vistaDueno" class="card hidden">
+      <div id="boxLogin" style="display:grid;gap:8px;">
+        <h3 style="margin:0;">Acceso del dueño</h3>
+        <input id="emailDueno" type="email" placeholder="Correo del dueño" />
+        <input id="passDueno" type="password" placeholder="Contraseña" />
+        <button class="btn-acc" id="btnLogin">Iniciar sesión</button>
+        <div id="msgLogin" class="mut"></div>
+      </div>
+
+      <div id="boxPanel" class="hidden" style="display:grid;gap:10px;">
+        <div class="row">
+          <div>
+            <h3 style="margin:0;">Pedidos en vivo</h3>
+            <div class="mut" id="infoDueno"></div>
+          </div>
+          <button class="btn-sec" id="btnLogout">Salir</button>
+        </div>
+        <div id="listaPedidos" style="display:grid;gap:10px;"></div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      getFirestore, collection, addDoc, doc, getDoc, updateDoc,
+      query, where, orderBy, onSnapshot, serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDZn6sd2Yt0ryYY-xutmC0NhOSFPzJfl-Y",
+      authDomain: "gloufrutas-piloto-01.firebaseapp.com",
+      projectId: "gloufrutas-piloto-01",
+      storageBucket: "gloufrutas-piloto-01.firebasestorage.app",
+      messagingSenderId: "28531569717",
+      appId: "1:28531569717:web:dbfeccd73c8efd85d26d7c",
+      measurementId: "G-FC8B2E5WEJ"
+    };
+    const RESTAURANTE_ID = "gloufrutas-piloto-01";
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    const MENU = [
+      { id: "f1", categoria: "Frutas", nombre: "Copa de frutas mixtas", precio: 25 },
+      { id: "f2", categoria: "Frutas", nombre: "Ensalada dulce con miel", precio: 30 },
+      { id: "j1", categoria: "Jugos", nombre: "Jugo natural 16oz", precio: 18 }
+    ];
+    let carrito = [];
+    let unsubPedidos = null;
+
+    // Tabs
+    const tabCliente = document.getElementById("tabCliente");
+    const tabDueno = document.getElementById("tabDueno");
+    const vistaCliente = document.getElementById("vistaCliente");
+    const vistaDueno = document.getElementById("vistaDueno");
+    tabCliente.onclick = () => {
+      tabCliente.classList.add("active"); tabDueno.classList.remove("active");
+      vistaCliente.classList.remove("hidden"); vistaDueno.classList.add("hidden");
+    };
+    tabDueno.onclick = () => {
+      tabDueno.classList.add("active"); tabCliente.classList.remove("active");
+      vistaDueno.classList.remove("hidden"); vistaCliente.classList.add("hidden");
+    };
+
+    // Menú y carrito
+    const listaMenu = document.getElementById("listaMenu");
+    MENU.forEach((item) => {
+      const div = document.createElement("div");
+      div.className = "row";
+      div.innerHTML = `<div><strong>${item.nombre}</strong><div class="mut">${item.categoria} · Q ${item.precio.toFixed(2)}</div></div>`;
+      const btn = document.createElement("button");
+      btn.className = "btn-sec";
+      btn.textContent = "+ Agregar";
+      btn.onclick = () => { carrito.push(item); renderCart(); };
+      div.appendChild(btn);
+      listaMenu.appendChild(div);
+    });
+
+    function renderCart() {
+      const total = carrito.reduce((acc, i) => acc + i.precio, 0);
+      document.getElementById("cantCart").textContent = carrito.length;
+      document.getElementById("totalCart").textContent = total.toFixed(2);
+      document.getElementById("itemsCart").textContent = carrito.length
+        ? carrito.map((i) => i.nombre).join(", ")
+        : "Aún no agregas productos.";
+    }
+
+    // Enviar pedido a Firestore
+    document.getElementById("btnEnviarPedido").onclick = async () => {
+      const nombre = document.getElementById("nombreCliente").value.trim();
+      const direccion = document.getElementById("direccionCliente").value.trim();
+      const referencia = document.getElementById("referenciaCliente").value.trim();
+      const metodoPago = document.getElementById("metodoPago").value;
+      const msg = document.getElementById("msgCliente");
+
+      if (!carrito.length || !nombre || !direccion) {
+        msg.textContent = "Agrega al menos 1 producto, nombre y dirección.";
+        return;
+      }
+
+      const subtotal = carrito.reduce((acc, i) => acc + i.precio, 0);
+      const folio = "PED-" + Math.floor(1000 + Math.random() * 9000);
+      msg.textContent = "Enviando pedido...";
+
+      try {
+        await addDoc(collection(db, "pedidos"), {
+          restaurante_id: RESTAURANTE_ID,
+          folio,
+          estado: "nuevo",
+          metodo_pago: metodoPago,
+          estado_pago: "pendiente",
+          subtotal,
+          costo_envio: 0,
+          total: subtotal,
+          entrega: { nombre, direccion, referencia },
+          items: carrito,
+          creado_en: serverTimestamp(),
+          actualizado_en: serverTimestamp()
+        });
+        carrito = [];
+        renderCart();
+        document.getElementById("nombreCliente").value = "";
+        document.getElementById("direccionCliente").value = "";
+        document.getElementById("referenciaCliente").value = "";
+        msg.textContent = `Pedido ${folio} enviado en vivo.`;
+      } catch (e) {
+        msg.textContent = "Error al enviar: " + e.message;
+      }
+    };
+
+    // Auth dueño + verificación staff_roles
+    document.getElementById("btnLogin").onclick = async () => {
+      const email = document.getElementById("emailDueno").value.trim();
+      const pass = document.getElementById("passDueno").value;
+      const msg = document.getElementById("msgLogin");
+      msg.textContent = "Verificando acceso...";
+      try {
+        const cred = await signInWithEmailAndPassword(auth, email, pass);
+        const snap = await getDoc(doc(db, "staff_roles", cred.user.uid));
+        const rol = snap.exists() ? snap.data() : null;
+        if (!rol || !rol.activo || rol.restaurante_id !== RESTAURANTE_ID) {
+          await signOut(auth);
+          msg.textContent = "Tu UID no está activo para este restaurante en staff_roles.";
+          return;
+        }
+        msg.textContent = "";
+      } catch (e) {
+        msg.textContent = "Error de login: " + e.message;
+      }
+    };
+
+    document.getElementById("btnLogout").onclick = () => signOut(auth);
+
+    onAuthStateChanged(auth, (user) => {
+      const boxLogin = document.getElementById("boxLogin");
+      const boxPanel = document.getElementById("boxPanel");
+      if (unsubPedidos) { unsubPedidos(); unsubPedidos = null; }
+
+      if (!user) {
+        boxLogin.classList.remove("hidden");
+        boxPanel.classList.add("hidden");
+        return;
+      }
+
+      boxLogin.classList.add("hidden");
+      boxPanel.classList.remove("hidden");
+      document.getElementById("infoDueno").textContent = `${user.email} · ${RESTAURANTE_ID}`;
+
+      const q = query(
+        collection(db, "pedidos"),
+        where("restaurante_id", "==", RESTAURANTE_ID),
+        orderBy("creado_en", "desc")
+      );
+      unsubPedidos = onSnapshot(q, (snap) => {
+        document.getElementById("syncBadge").textContent = "En vivo";
+        renderPedidos(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }, (err) => {
+        document.getElementById("listaPedidos").innerHTML = `<div class="mut">Error: ${err.message}</div>`;
+      });
+    });
+
+    function renderPedidos(pedidos) {
+      const cont = document.getElementById("listaPedidos");
+      if (!pedidos.length) {
+        cont.innerHTML = `<div class="mut">Sin pedidos todavía.</div>`;
+        return;
+      }
+      cont.innerHTML = "";
+      pedidos.forEach((p) => {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          <div class="row">
+            <strong>${p.folio || p.id} · Q ${Number(p.total || 0).toFixed(2)}</strong>
+            <span class="badge">${p.estado} · ${p.estado_pago}</span>
+          </div>
+          <div class="mut">${p.entrega?.nombre || ""} — ${p.entrega?.direccion || ""} (${p.metodo_pago})</div>
+          <div class="mut">${(p.items || []).map((i) => i.nombre).join(", ")}</div>
+        `;
+        const actions = document.createElement("div");
+        actions.className = "row";
+
+        const bCocina = document.createElement("button");
+        bCocina.className = "btn-warn";
+        bCocina.textContent = "En cocina";
+        bCocina.onclick = () => updateDoc(doc(db, "pedidos", p.id), { estado: "en_cocina", actualizado_en: serverTimestamp() });
+
+        const bEntregado = document.createElement("button");
+        bEntregado.className = "btn-acc";
+        bEntregado.textContent = "Entregado";
+        bEntregado.onclick = () => updateDoc(doc(db, "pedidos", p.id), { estado: "entregado", actualizado_en: serverTimestamp() });
+
+        const bPagado = document.createElement("button");
+        bPagado.className = "btn-sec";
+        bPagado.textContent = "Marcar pagado";
+        bPagado.onclick = () => updateDoc(doc(db, "pedidos", p.id), { estado_pago: "pagado", actualizado_en: serverTimestamp() });
+
+        actions.append(bCocina, bEntregado, bPagado);
+        card.appendChild(actions);
+        cont.appendChild(card);
+      });
+    }
+  </script>
+</body>
+</html>
